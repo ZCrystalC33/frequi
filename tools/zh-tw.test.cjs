@@ -1,0 +1,173 @@
+/**
+ * Self-check for the zh-TW build-time translator.
+ *
+ * Verifies three things:
+ *   1. Display text IS translated.
+ *   2. Logic values are NOT translated (bound :value, class tokens, 'true').
+ *   3. Non-display identifiers are NOT translated.
+ *
+ * Run: node plugins/zh-tw.test.cjs
+ */
+const assert = require('node:assert');
+const path = require('node:path');
+
+process.chdir(path.join(__dirname, '..'));
+
+let pass = 0;
+let fail = 0;
+
+function check(name, fn) {
+  try {
+    fn();
+    pass++;
+    console.log(`  ok   ${name}`);
+  } catch (e) {
+    fail++;
+    console.log(`  FAIL ${name}\n       ${e.message}`);
+  }
+}
+
+(async () => {
+// The plugin is ESM; load it from CommonJS via dynamic import.
+const mod = await import('../plugins/zh-tw.mjs');
+const { translateVue } = mod;
+// loadTable() is normally called by the Vite plugin; call it explicitly here.
+mod.loadTable();
+const t = (src) => translateVue(src, 'test.vue').code;
+
+console.log('--- display text is translated ---');
+
+check('text node', () => {
+  const out = t('<template><p>Reset</p></template>');
+  assert.ok(out.includes('重設'), out);
+});
+
+check('static title attribute', () => {
+  const out = t('<template><button title="Pair">x</button></template>');
+  assert.ok(out.includes('title="交易對"'), out);
+});
+
+check('bound ternary title', () => {
+  const out = t('<template><b :title="ok ? \'Online\' : \'Offline\'" /></template>');
+  assert.ok(out.includes("'線上'") && out.includes("'離線'"), out);
+});
+
+check('mustache ternary', () => {
+  const out = t('<template><p>{{ c ? \'Hide\' : \'Show\' }}</p></template>');
+  assert.ok(out.includes("'隱藏'") && out.includes("'顯示'"), out);
+});
+
+check('script label property', () => {
+  const out = t(`<script setup>
+const cols = [{ key: 'pair', label: 'Pair' }]
+</script>`);
+  assert.ok(out.includes("label: '交易對'"), out);
+});
+
+check('multiline prose', () => {
+  const out = t(`<template><p>Filtered to pairs from the
+        above pairlist evaluation results.</p></template>`);
+  assert.ok(out.includes('已篩選為上方配對清單評估結果中的交易對。'), out);
+});
+
+console.log('--- logic is NOT translated ---');
+
+check('bound :value keeps original', () => {
+  const out = t('<template><select :value="\'Spot\'" /></template>');
+  assert.ok(out.includes("'Spot'"), out);
+});
+
+check('class binding keeps tokens', () => {
+  const out = t('<template><i :class="a ? \'text-green-500\' : \'text-red-500\'" /></template>');
+  assert.ok(out.includes("'text-green-500'"), out);
+});
+
+check('static class attribute untouched', () => {
+  const out = t('<template><i class="text-red-500" /></template>');
+  assert.ok(out.includes('class="text-red-500"'), out);
+});
+
+check('boolean literals untouched', () => {
+  const out = t('<template><i :show-title="true" :overlay="false" /></template>');
+  assert.ok(out.includes(':show-title="true"'), out);
+  assert.ok(out.includes(':overlay="false"'), out);
+});
+
+check('trading_mode value untouched', () => {
+  const out = t("<template><p>{{ mode || 'spot' }}</p></template>");
+  assert.ok(out.includes("'spot'"), out);
+});
+
+check('identifiers untouched', () => {
+  const out = t('<template><p>{{ param.name }} {{ job.job_id }}</p></template>');
+  assert.ok(out.includes('param.name') && out.includes('job.job_id'), out);
+});
+
+check('unrelated script code untouched', () => {
+  const src = `<script setup>
+const x = 'someInternalValue'
+function doThing() { return x }
+</script>`;
+  assert.strictEqual(t(src), src);
+});
+
+check('object key that is not a catalogue entry untouched', () => {
+  const src = `<script setup>
+const map = { someInternalKey: 1, another_key: 2 }
+</script>`;
+  assert.strictEqual(t(src), src);
+});
+
+check('object VALUE is never changed by key translation', () => {
+  const src = `<script setup>
+const row = { 'Profit': result.profit_value }
+</script>`;
+  // 'Profit' IS in the table, so the key is translated -- but the value
+  // expression must be untouched.
+  const out = t(src);
+  assert.ok(out.includes('result.profit_value'), out);
+});
+
+check('ts module: object key translated, value kept', () => {
+  const out = t(`const rows = [
+{ 'Enable protections': result.enable_protections },
+]`);
+  assert.ok(out.includes("'啟用保護機制'"), out);
+  assert.ok(out.includes('result.enable_protections'), out);
+});
+
+console.log('--- structure is preserved ---');
+
+check('script/style blocks intact', () => {
+  const src = `<template><p>Reset</p></template>
+
+<script setup>
+const label = 'Pair'
+</script>
+
+<style scoped>
+.p { color: red }
+</style>`;
+  const out = t(src);
+  assert.ok(out.includes('<style scoped>'), out);
+  assert.ok(out.includes('.p { color: red }'), out);
+  assert.ok(out.includes('<script setup>'), out);
+});
+
+check('vue compiler still accepts the output', () => {
+  const { parse, compileTemplate } = require('@vue/compiler-sfc');
+  const src = `<template><p>Reset</p></template>`;
+  const out = t(src);
+  const { descriptor } = parse(out, { filename: 'x.vue' });
+  const res = compileTemplate({
+    source: descriptor.template.content,
+    filename: 'x.vue',
+    id: 'x',
+  });
+  assert.ok(!res.errors || res.errors.length === 0, JSON.stringify(res.errors));
+  assert.ok(res.code.includes('重設'), res.code);
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
+})();

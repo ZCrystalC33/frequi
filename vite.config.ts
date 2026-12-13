@@ -8,6 +8,8 @@ import IconsResolve from 'unplugin-icons/resolver';
 import Icons from 'unplugin-icons/vite';
 import VueRouter from 'vue-router/vite';
 
+import { zhTW } from './plugins/zh-tw.mjs';
+
 let commitHash: string = 'unknown';
 try {
   commitHash = execSync('git rev-parse --short HEAD').toString();
@@ -21,6 +23,9 @@ export default defineConfig({
     __COMMIT_HASH__: JSON.stringify(commitHash),
   },
   plugins: [
+    // Translate UI text to zh-TW at build time. Runs before the Vue plugin so
+    // it rewrites the raw SFC source; the runtime is untouched.
+    zhTW(),
     // Must be registered before the Vue plugin so it can transform route blocks.
     VueRouter({
       routesFolder: 'src/pages',
@@ -127,6 +132,7 @@ export default defineConfig({
       '**/node_modules/**',
       '**/dist/**',
       '**/e2e/**',
+      '**/tools/**',
       '**/.{idea,git,cache,output,temp}/**',
       '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build}.config.*',
     ],
