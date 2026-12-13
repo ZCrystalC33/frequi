@@ -19,10 +19,10 @@ FreqUI 的繁體中文版。**原始碼保持英文不動**，翻譯在建置階
 |---|---|
 | `plugins/zh-tw.mjs` | Vite plugin：翻譯 + 安全規則 |
 | `plugins/zh-tw.d.mts` | 型別宣告 |
-| `i18n/zh-TW.json` | 翻譯表，614 條 |
+| `i18n/zh-TW.json` | 翻譯表，723 條 |
 | `tools/zh-tw.test.cjs` | 自測（18 項） |
-| `tools/find-missing.cjs` | 掃描未翻譯的顯示字串 |
-| `tools/audit-bundle.py` | 審計 build 產物中殘留的英文 |
+| `tools/find-missing.cjs` | 掃描未翻譯的顯示字串（直接 import plugin 的規則） |
+| `tools/audit-bundle.py` | 審計 build 產物中殘留的英文（可傳產物目錄） |
 
 ## 建置
 
@@ -32,28 +32,44 @@ pnpm build          # 產物在 dist/
 pnpm preview        # http://127.0.0.1:4173
 ```
 
+`dist/` 被其他行程（watcher、索引工具）持住而清不掉時，改輸出到別目錄即可：
+
+```bash
+pnpm build --outDir dist2
+python tools/audit-bundle.py dist2/assets
+```
+
 ## 測試
 
 ```bash
 node tools/zh-tw.test.cjs          # 18 項：翻譯正確 + 邏輯值不被破壞
-pnpm test:unit                     # 上游既有 69 項測試
+pnpm test:unit                     # 上游既有測試
 pnpm typecheck                     # TypeScript 型別檢查
 python tools/audit-bundle.py       # 產物殘留英文審計
 node tools/find-missing.cjs        # 找出還沒翻的顯示字串
 ```
+
+`find-missing` 直接 import plugin 的 `translateVue`，所以「掃描器看到的」與
+「建置時真的會翻的」是同一套規則，不會一邊報告完整、另一邊漏翻。
 
 ## 翻譯規則（安全邊界）
 
 會被翻：
 
 - 文字節點 `>Some text<`（含跨行）
+- 與 mustache 相鄰的靜態文字節點：`UI Version: {{ v }}` → `UI 版本： {{ v }}`
 - 靜態屬性 `title=` / `placeholder=` / `label=` / `aria-label=` / `alt=` /
   `description=` / `help=` / `header=` / `text=` / `confirmText=` / `cancelText=`
+- kebab-case 寫法 `empty-text=` / `confirm-text=` / `cancel-text=`（Vue 兩種都收）
 - `{{ cond ? 'A' : 'B' }}` 裡的引號字面值
-- 綁定顯示屬性 `:title="cond ? 'A' : 'B'"`
-- script 內 `label:` / `title:` / `placeholder:` / `description:` 等的值
+- 綁定顯示屬性 `:title="cond ? 'A' : 'B'"`、`header: cond ? 'A' : 'B'`
+- script 內 `label:` / `title:` / `placeholder:` / `description:` / `text:` /
+  `emptyText:` / `botName:` 等「顯示用」屬性的值
+- 樣板字串 **靜態前綴**：`` header: `Profit over time ${x}` `` → `` `獲利隨時間變化 ${x}` ``
+- script 內的常數賦值 `const CHART_PROFIT = 'Profit'`
 - 物件字串鍵 `{'Enable protections': value}`（策略參數摘要表）
 - CSS `content: 'Drag pairlist here'`
+- **@nuxt/ui 的英文 locale 模組**（`No data`、`Search…`、分頁、開關等元件庫字串）
 
 **不會**被翻（翻了會壞掉）：
 
@@ -63,30 +79,34 @@ node tools/find-missing.cjs        # 找出還沒翻的顯示字串
 - `metric:` / `key:` / `accessorKey:` — 表格欄位識別碼，後端要對得上
 - `param.name` / `job.job_id` 等變數名
 - `.d.ts` 產生的型別宣告檔
+- `text: this.chartTitle` / `header: someVar` — 值不是字面值，查不到表也不動
 
 ## 已知限制
 
 | 項目 | 說明 |
 |---|---|
 | `Config` / `Results` 分頁 | `PairlistConfigurator.vue` 用 `{ value: 'Config' }`，value 同時是綁定值與顯示文字（`v-model` 綁到 `ref<'Config' \| 'Results'>`）。翻譯會破壞綁定比對，故保留英文。 |
+| 配對清單方法名 | `CrossMarketPairList` / `PercentChangePairList` 等方法名與說明来自 **freqtrade 後端 API**，不在 UI 原始碼內。 |
+| 日誌內容 | `/logs` 頁顯示的是 freqtrade 後端 log，屬後端範圍。 |
 | `Heikin Ashi` | 專有名詞，保留原文 |
-| `Freqtrade` / `FreqUI` / `SQL` | 產品名，保留原文 |
-| 配對清單說明 | `CrossMarketPairList` 等說明文字來自 **freqtrade 後端 API**，不在 UI 範圍內 |
-| 日誌內容 | 來自 freqtrade 後端 log，屬後端範圍 |
-| `Freqtrade UI not installed` 頁 | freqtrade 後端的 fallback 頁，屬後端範圍 |
+| `Freqtrade` / `FreqUI` / `FreqAI` / `SQL` | 產品名，保留原文 |
+| `spot` / `futures` | 交易模式是**資料值**（`{{ tradingMode }}`），不是標籤；要中文化需要 formatter。 |
+| 圖表組態名 `default` | 同上，`plotConfigName` 的值直接渲染，屬資料值。 |
+| `in undefined` | `/balance` 的欄位標題插值 `in ${balance.stake}`，機器人未連線時值是 `undefined` — 屬資料缺陷，非文案。 |
+| `Freqtrade UI not installed` 頁 | freqtrade 後端的 fallback 頁，屬後端範圍。 |
 
 ## 部署到 Freqtrade
 
 Freqtrade 的 `deploy-ui` 會從 GitHub releases 下載官方版本覆蓋已安裝的 UI。
-要用手工部署：
+要用手工部署（UI 實際服務目錄在套件內，**不是** `user_data/ui`）：
 
 ```bash
-# FreqUI 實際的 UI 目錄在套件內，不是 user_data/ui
 cp -r dist/* ~/freqtrade/freqtrade/rpc/api_server/ui/installed/
 printf '2026.11-zhTW' > ~/freqtrade/freqtrade/rpc/api_server/ui/installed/.uiversion
 ```
 
 之後 `freqtrade webserver` 啟動，開 `http://127.0.0.1:8080` 就是中文介面。
+`curl http://127.0.0.1:8080/ui_version` 會回 `{"version":"2026.11-zhTW"}`。
 
 注意：之後若執行 `freqtrade deploy-ui`，官方版本會覆蓋中文版，需重新複製。
 
@@ -106,3 +126,6 @@ node tools/find-missing.cjs    # 列出還沒翻的顯示字串
 
 然後在 `i18n/zh-TW.json` 加一筆 `"English text": "中文"`，
 再 `pnpm build && python tools/audit-bundle.py` 確認產物沒有殘留。
+
+`find-missing` 的輸出含誤報（CSS class、識別碼、後端資料值），
+逐筆確認是否真的看得見再進表 — 只加確定是使用者文字的字串。

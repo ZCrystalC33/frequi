@@ -8,9 +8,11 @@ translation.
 import json
 import os
 import re
+import sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIST = os.path.join(BASE, "dist", "assets")
+# argv[1] overrides the bundle directory (e.g. a build with --outDir dist2).
+DIST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BASE, "dist", "assets")
 TABLE = os.path.join(BASE, "i18n", "zh-TW.json")
 
 table = json.load(open(TABLE, encoding="utf-8"))

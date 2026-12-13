@@ -9,17 +9,28 @@
  * loaded in the browser. This plugin only rewrites text that the Vue compiler
  * will render verbatim.
  *
- * Rules (deliberately narrow — a wrong replacement breaks the UI):
+ * Rules:
  *   1. Text nodes:            >Some text<              -> >中文<
  *   2. Static attributes:     title="Some text"        -> title="中文"
  *   3. String literals inside {{ }} ternaries:  'Some text' -> '中文'
- *   4. script-block `label:` / `title:` / `placeholder:` object values
+ *   4. Script-block display properties: label/title/placeholder/description/
+ *      help/header/text/emptyText/botName, including a conditional value:
+ *      header: cond ? 'A' : 'B'   ->  header: cond ? '甲' : '乙'
+ *   5. Template literals in a display position: the static head is translated
+ *      (`Profit over time ${n}` -> `獲利隨時間變化${n}`)
+ *   6. Script constants holding a display string:
+ *      const CHART_TRADE_COUNT = 'Trade Count'  ->  '交易筆數'
  *
  * Never touched:
  *   - bound attributes (`:prop="..."`, `v-bind:prop="..."`)
  *   - anything inside {{ }} except quoted literals
  *   - `'true'`, `'false'`, `'spot'`, `'pair'` used as VALUES (not labels)
- *   - script code, except display-label properties
+ *   - identifier positions (value / metric / key / accessorKey / === / case),
+ *     and constants whose string also occurs there
+ *
+ * Every string that is looked up is recorded in `candidates`, so the scanner
+ * (tools/find-missing.cjs) reports exactly the strings this plugin would
+ * translate — one implementation, no drift between the two.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,19 +38,43 @@ import path from 'node:path';
 // Where the translation table lives.
 const TABLE_PATH = path.resolve(process.cwd(), 'i18n/zh-TW.json');
 
+// Where the sources live (used once, to learn which strings are identifiers).
+const SRC_DIR = path.resolve(process.cwd(), 'src');
+
 // Attributes whose static value is user-visible text.
 const TEXT_ATTRS = [
   'title', 'placeholder', 'label', 'aria-label', 'alt',
   'description', 'help', 'header', 'text', 'confirmText', 'cancelText',
+  // Vue accepts both spellings; kebab-case is what the source uses for these.
+  'empty-text', 'confirm-text', 'cancel-text',
 ];
 
 // Script-block properties whose value is a display label.
-const LABEL_PROPS = ['label', 'title', 'placeholder', 'description', 'help', 'header'];
+const LABEL_PROPS = [
+  'label', 'title', 'placeholder', 'description', 'help', 'header',
+  'text', 'emptyText', 'botName',
+];
+
+// Positions where a string is an IDENTIFIER (API value, column key, enum) and
+// must stay byte-identical.
+const IDENTIFIER_PATTERNS = [
+  /:value\s*=\s*['"]([^'"\n]+)['"]/g,
+  /\b(?:accessorKey|metric|value|key|to|id)\s*:\s*['"]([^'"\n]+)['"]/g,
+  /===\s*['"]([^'"\n]+)['"]/g,
+  /!==\s*['"]([^'"\n]+)['"]/g,
+  /\bcase\s+['"]([^'"\n]+)['"]/g,
+];
 
 let table = {};
 
 /** Normalized lookup table: whitespace runs collapsed to single spaces. */
 let tableNorm = {};
+
+/** Strings that are identifiers somewhere in the sources — never translated. */
+let identifierLike = new Set();
+
+/** Every string this run looked up (per file; reset by translateVue). */
+let candidates = new Set();
 
 export function loadTable() {
   if (!fs.existsSync(TABLE_PATH)) {
@@ -50,7 +85,37 @@ export function loadTable() {
   for (const [k, v] of Object.entries(table)) {
     tableNorm[k.replace(/\s+/g, ' ').trim()] = v;
   }
+  identifierLike = scanIdentifierLike(SRC_DIR);
   return table;
+}
+
+/** Collect every string that is used as an identifier in the sources. */
+function scanIdentifierLike(root) {
+  const set = new Set();
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        walk(p);
+        continue;
+      }
+      if (!/\.(vue|ts)$/.test(e.name) || e.name.endsWith('.d.ts')) continue;
+      const src = fs.readFileSync(p, 'utf8');
+      for (const re of IDENTIFIER_PATTERNS) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(src)) !== null) set.add(m[1]);
+      }
+    }
+  };
+  walk(root);
+  return set;
 }
 
 /**
@@ -59,14 +124,23 @@ export function loadTable() {
  * literal in the source is "Filtered to pairs from the\n        above ...".
  */
 function lookup(s) {
+  candidates.add(s);
   if (table[s]) return table[s];
   const norm = s.replace(/\s+/g, ' ').trim();
   return tableNorm[norm];
 }
 
-/** Escape a string for use inside a RegExp. */
-function esc(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Translate the static head of a template literal:
+ *   `Profit over time ${n}`  ->  `獲利隨時間變化${n}`
+ * Only the part before the first ${} is static text; the rest is code.
+ */
+function translateTemplateHead(tpl) {
+  const i = tpl.indexOf('${');
+  const head = i === -1 ? tpl : tpl.slice(0, i);
+  const zh = lookup(head);
+  if (!zh) return null;
+  return zh + (i === -1 ? '' : tpl.slice(head.length));
 }
 
 /**
@@ -97,6 +171,35 @@ function replaceTextNodes(src) {
 }
 
 /**
+ * Replace the static parts of a text node that also contains a mustache:
+ *   <p>UI Version: {{ settingsStore.uiVersion }}</p>
+ *   ->  <p>UI 版本： {{ settingsStore.uiVersion }}</p>
+ *
+ * `replaceTextNodes` skips such nodes (its body pattern excludes `{`), so the
+ * label half of a "label: {{ value }}" line would stay English. Only the
+ * segments between the mustaches are touched; the expressions are left alone.
+ */
+function replaceTextNodesMixed(src) {
+  return src.replace(/>([^<>]*?)</g, (whole, text) => {
+    if (!text.includes('{{')) return whole;
+    const parts = text.split(/(\{\{[^}]*\}\})/);
+    let changed = false;
+    const out = parts.map((part) => {
+      if (part.startsWith('{{')) return part; // expressions are handled elsewhere
+      const trimmed = part.trim();
+      if (!trimmed) return part;
+      const zh = lookup(trimmed);
+      if (!zh) return part;
+      changed = true;
+      const lead = part.slice(0, part.length - part.trimStart().length);
+      const trail = part.slice(part.trimEnd().length);
+      return `${lead}${zh}${trail}`;
+    });
+    return changed ? `>${out.join('')}<` : whole;
+  });
+}
+
+/**
  * Replace static attribute values: title="English" -> title="中文"
  * Only static (unbound) attributes. A bound one is `:title="..."` and must
  * not be touched.
@@ -121,7 +224,7 @@ function replaceAttrs(src) {
 /**
  * Replace quoted literals inside mustaches: {{ cond ? 'English' : 'Other' }}
  * Only quoted string literals are considered; identifiers and numbers are
- * left alone.
+ * left alone. Template literals are handled by their static head.
  */
 function replaceMustacheLiterals(src) {
   return src.replace(/\{\{[^}]*\}\}/g, (whole) => {
@@ -134,6 +237,10 @@ function replaceMustacheLiterals(src) {
       const zh = lookup(lit);
       return zh ? `"${zh}"` : w;
     });
+    out = out.replace(/`([^`]*)`/g, (w, tpl) => {
+      const head = translateTemplateHead(tpl);
+      return head ? '`' + head + '`' : w;
+    });
     return out;
   });
 }
@@ -142,6 +249,7 @@ function replaceMustacheLiterals(src) {
  * Replace quoted literals inside BOUND display attributes, e.g.
  *   :title="cond ? 'Online' : 'Offline'"
  *   :label="showConfig ? 'Hide' : 'Show'"
+ *   :header="`Profit over time ${n}`"
  *
  * Restricted to display attributes on purpose. A bound :key / :value / :to
  * may carry a value that must stay byte-identical, and :class / :style hold
@@ -153,13 +261,19 @@ function replaceBoundAttrLiterals(src) {
   return src.replace(
     new RegExp(`(:(?:${BOUND_DISPLAY_ATTRS}))\\s*=\\s*"([^"]*)"`, 'g'),
     (whole, attr, val) => {
-      if (!/['"]/.test(val)) return whole;
+      if (!/['"`]/.test(val)) return whole;
       let changed = false;
-      const out = val.replace(/(['"])([^'"]*)\1/g, (w, q, lit) => {
+      let out = val.replace(/(['"])([^'"]*)\1/g, (w, q, lit) => {
         const zh = lookup(lit);
         if (!zh) return w;
         changed = true;
         return `${q}${zh}${q}`;
+      });
+      out = out.replace(/`([^`]*)`/g, (w, tpl) => {
+        const head = translateTemplateHead(tpl);
+        if (!head) return w;
+        changed = true;
+        return '`' + head + '`';
       });
       return changed ? `${attr}="${out}"` : whole;
     },
@@ -168,16 +282,29 @@ function replaceBoundAttrLiterals(src) {
 
 /**
  * Replace display-label values in script blocks:
- *   { key: 'pair', label: 'Pair' }  ->  label: '交易對'
+ *   { key: 'pair', label: 'Pair' }       ->  label: '交易對'
+ *   { label: cond ? 'A' : 'B' }          ->  label: cond ? '甲' : '乙'
+ *   { emptyText: 'No trades to show.' }  ->  emptyText: '沒有交易紀錄可顯示。'
  */
 function replaceScriptLabels(src) {
   const props = LABEL_PROPS.join('|');
   return src.replace(
-    new RegExp(`\\b(${props})(\\s*:\\s*)(['"\`])([^'"\\\`]+)\\3`, 'g'),
-    (whole, prop, sep, q, val) => {
-      const zh = lookup(val);
-      if (!zh) return whole;
-      return `${prop}${sep}${q}${zh}${q}`;
+    new RegExp(`\\b(${props})(\\s*:\\s*)([^\\n,]+)`, 'g'),
+    (whole, prop, sep, expr) => {
+      let changed = false;
+      let out = expr.replace(/(['"])([^'"\n]*)\1/g, (w, q, lit) => {
+        const zh = lookup(lit);
+        if (!zh) return w;
+        changed = true;
+        return `${q}${zh}${q}`;
+      });
+      out = out.replace(/`([^`]*)`/g, (w, tpl) => {
+        const head = translateTemplateHead(tpl);
+        if (!head) return w;
+        changed = true;
+        return '`' + head + '`';
+      });
+      return changed ? `${prop}${sep}${out}` : whole;
     },
   );
 }
@@ -200,6 +327,26 @@ function replaceObjectKeys(src) {
       const zh = lookup(key);
       if (!zh) return whole;
       return `${q}${zh}${q}${tail}`;
+    },
+  );
+}
+
+/**
+ * Replace constants that hold a display string:
+ *   const CHART_TRADE_COUNT = 'Trade Count';  ->  '交易筆數'
+ *
+ * Skipped when the same string is used as an identifier somewhere in the
+ * sources (value / metric / key / accessorKey / === / case): those bytes must
+ * stay identical for the backend to match.
+ */
+function replaceConstAssignments(src) {
+  return src.replace(
+    /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(['"])([^'"\n]+)\1/g,
+    (whole, q, lit) => {
+      if (identifierLike.has(lit)) return whole;
+      const zh = lookup(lit);
+      if (!zh) return whole;
+      return `${q}${zh}${q}`;
     },
   );
 }
@@ -275,16 +422,21 @@ function splitBlocks(src) {
   return blocks;
 }
 
-/** Translate one .vue source string. Returns { code, hits, misses }. */
+/**
+ * Translate one .vue source string.
+ * Returns { code, hits, candidates } — `candidates` is every string that was
+ * looked up, so the scanner can report the ones the table is missing.
+ */
 export function translateVue(src, file) {
+  candidates = new Set();
   const blocks = splitBlocks(src);
   if (!blocks.length) {
     // Plain .ts module (no SFC blocks): treat the whole file as script.
-    const body = replaceScriptLabels(replaceObjectKeys(src));
-    return { code: body, hits: body === src ? 0 : countDiffs(src, body), misses: [] };
+    let body = replaceScriptLabels(replaceObjectKeys(src));
+    body = replaceConstAssignments(body);
+    return { code: body, hits: body === src ? 0 : countDiffs(src, body), candidates: [...candidates] };
   }
 
-  const misses = [];
   let hits = 0;
   let out = '';
   let cursor = 0;
@@ -298,18 +450,19 @@ export function translateVue(src, file) {
 
     if (b.kind === 'template') {
       body = replaceTextNodes(body);
+      body = replaceTextNodesMixed(body);
       body = replaceAttrs(body);
       body = replaceMustacheLiterals(body);
       body = replaceBoundAttrLiterals(body);
     } else if (b.kind === 'script') {
       body = replaceScriptLabels(body);
       body = replaceObjectKeys(body);
+      body = replaceConstAssignments(body);
     } else if (b.kind === 'style') {
       body = replaceCssContent(body);
     }
 
-    // Count what actually changed, and record catalogue entries that this file
-    // should have contained but did not (helps find stale keys).
+    // Count what actually changed.
     if (body !== before) {
       const changed = countDiffs(before, body);
       hits += changed;
@@ -318,7 +471,7 @@ export function translateVue(src, file) {
     out += `<${b.kind}${b.attrs}>${body}</${b.kind}>`;
   }
   out += src.slice(cursor);
-  return { code: out, hits, misses };
+  return { code: out, hits, candidates: [...candidates] };
 }
 
 function countDiffs(a, b) {
@@ -332,6 +485,31 @@ function countDiffs(a, b) {
   return n;
 }
 
+/**
+ * @nuxt/ui ships every UI-library string (empty tables, pagination, selects…)
+ * as one English locale module. Those are user-visible text too, so the same
+ * table is applied to that single module: a literal is replaced only when the
+ * table has it, everything else (`name: "English"`, `code: "en"`, placeholder
+ * templates like `Go to slide {slide}`) passes through untouched.
+ */
+const LOCALE_MODULE_RE = /@nuxt\/ui\/dist\/runtime\/locale\/en\.[cm]?js$/;
+
+/** Decode the escapes JS source uses, so `Search\u2026` matches `Search…`. */
+function decodeLiterals(lit) {
+  return lit
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\n/g, '\n')
+    .replace(/\\t/g, '\t')
+    .replace(/\\(['"\\])/g, '$1');
+}
+
+function translateLocaleModule(code) {
+  return code.replace(/(['"])((?:[^'"\\\n]|\\.)*?)\1/g, (whole, q, lit) => {
+    const zh = lookup(lit) || lookup(decodeLiterals(lit));
+    return zh ? `${q}${zh}${q}` : whole;
+  });
+}
+
 /** Vite plugin: transform .vue files at build time. */
 export function zhTW() {
   loadTable();
@@ -339,6 +517,9 @@ export function zhTW() {
     name: 'frequi-zh-tw',
     enforce: 'pre',
     transform(code, id) {
+      if (LOCALE_MODULE_RE.test(id)) {
+        return { code: translateLocaleModule(code), map: null };
+      }
       const isVue = id.endsWith('.vue');
       const isTs =
         /\.(ts|mts)$/.test(id) &&
