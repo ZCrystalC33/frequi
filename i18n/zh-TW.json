@@ -1,6 +1,9 @@
 {
+  "(&sum;": "（Σ",
   "(ratio)": "（比率）",
+  ") in": "）以",
   "* Custom entry tag [optional]": "* 自訂進場標籤［選填］",
+  ". Best pair:": "。最佳交易對：",
   "404 Error.": "404 錯誤",
   "API Url": "API 網址",
   "Abort": "中止",
@@ -648,6 +651,7 @@
   "Trades Log": "交易紀錄",
   "Trades durations": "交易時長",
   "Trades log": "交易紀錄",
+  "Trades, with an average duration of": "筆交易，平均時長",
   "Trading Mode": "交易模式",
   "Trading volume:": "交易量：",
   "Trail only when offset is reached": "僅在達到偏移時追蹤",
