@@ -129,3 +129,32 @@ node tools/find-missing.cjs    # 列出還沒翻的顯示字串
 
 `find-missing` 的輸出含誤報（CSS class、識別碼、後端資料值），
 逐筆確認是否真的看得見再進表 — 只加確定是使用者文字的字串。
+
+## 協作產出的第二份翻譯（實測紀錄）
+
+小清以外的第二份獨立翻譯，由 **小晴派工 → 12 個 Claude Code worker** 各自分片獨立完成：
+
+| 檔案 | 內容 |
+|---|---|
+| `i18n/zh-TW.fleet.json` | worker 版全表（727 條） |
+| `i18n/zh-TW.fleet-diff.json` | 與 `zh-TW.json` 的逐條差異 |
+
+流程（實測，非模擬）：
+
+1. 小清切 12 片輸入（每行 `src/相對路徑:行號<TAB>英文`），寫任務卡
+2. A2A 交給小晴 → 小晴寫 `tasks.json`、啟動 `llm-fleet/mcp/fanout.py`（board `zhtw-fleet-727`）
+3. 12 個 worker 各自讀輸入、必要時回讀原始碼取上下文、寫 `wNN/table.json`
+4. 小清跑獨立探針驗收（不採信 worker 自述、不採信 board 狀態）
+
+結果：
+
+- 12/12 片產出，合併 key 聯集 = 727，無重複，無缺漏
+- 與小清版**完全相同 386 條**、不同 341 條
+- worker 版被獨立探針判為「未翻」14 條 → 其中 13 條是刻意保留的識別碼（`Calmar`/`Sharpe`/`SQN`/`ID`/`UI`…），1 條是真漏翻（`(&sum;`）
+- **worker 版找出小清版的 3 個實質錯誤**（已修）：
+  1. `Avg./Max./Min. Duration` 六條殘留英文 `duration` → 改為「時長／持續時間」
+  2. `AppText.vue` 的 logo `UI` 被翻成「介面」→ 顯示成「Freqtrade介面」，應為「FreqtradeUI」
+  3. `Auto refresh for` 缺冒號 → 模板字串讀成「自動更新間隔local」
+- worker 版也有 3 條更差（不採用）：把 `${...}` 佔位符帶進譯文，會在渲染時重複
+
+**教訓**：兩份獨立產出的差異是免費的審查。分歧點恰好落在人工版最容易犯的錯（半翻、忽略品牌、忽略佔位符）。
