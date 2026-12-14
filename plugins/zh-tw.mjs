@@ -399,20 +399,26 @@ function replaceObjectKeys(src) {
 
 /**
  * Replace constants that hold a display string:
- *   const CHART_TRADE_COUNT = 'Trade Count';  ->  '交易筆數'
+ *   const CHART_TRADE_COUNT = 'Trade Count';  ->  const CHART_TRADE_COUNT = '交易筆數';
  *
  * Skipped when the same string is used as an identifier somewhere in the
  * sources (value / metric / key / accessorKey / === / case): those bytes must
  * stay identical for the backend to match.
+ *
+ * The DECLARATION must survive: the constant is referenced by name
+ * (`nameTrades` is passed to addLegend / generateTradeSeries). Replacing the
+ * whole match with just the quoted literal would delete `const nameTrades = `
+ * and leave `nameTrades` undefined at runtime — the chart would silently
+ * render nothing. So only the quoted value is swapped.
  */
 function replaceConstAssignments(src) {
   return src.replace(
-    /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(['"])([^'"\n]+)\1/g,
-    (whole, q, lit) => {
+    /\b(const|let|var)(\s+[A-Za-z_$][\w$]*\s*=\s*)(['"])([^'"\n]+)\3/g,
+    (whole, decl, sep, q, lit) => {
       if (identifierLike.has(lit)) return whole;
       const zh = lookup(lit);
       if (!zh) return whole;
-      return `${q}${zh}${q}`;
+      return `${decl}${sep}${q}${zh}${q}`;
     },
   );
 }

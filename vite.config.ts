@@ -25,7 +25,7 @@ export default defineConfig({
   plugins: [
     // Translate UI text to zh-TW at build time. Runs before the Vue plugin so
     // it rewrites the raw SFC source; the runtime is untouched.
-    zhTW(),
+    ...(process.env.ZH_TW_OFF ? [] : [zhTW()]),
     // Must be registered before the Vue plugin so it can transform route blocks.
     VueRouter({
       routesFolder: 'src/pages',

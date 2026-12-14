@@ -111,6 +111,35 @@ function doThing() { return x }
   assert.strictEqual(t(src), src);
 });
 
+check('const declaration SURVIVES the value translation', () => {
+  // The constant is referenced by name elsewhere (nameTrades is passed to
+  // addLegend / generateTradeSeries). If the plugin rewrote the whole
+  // statement to just the quoted literal, `const nameTrades = ` would be gone
+  // and the reference would throw ReferenceError at runtime -- the chart
+  // would silently render nothing.
+  const src = `<script setup>
+const nameTrades = 'Trades';
+function add() { addLegend(nameTrades, 4); }
+</script>`;
+  const out = t(src);
+  assert.ok(/const\s+nameTrades\s*=\s*['"]/.test(out), out);
+  assert.ok(out.includes('nameTrades,'), out);
+  assert.ok(!/^\s*['"]Trades['"];?\s*$/m.test(out), out);
+});
+
+check('every const/let/var declaration keeps its binding', () => {
+  const src = `<script setup>
+const CHART_TRADE_COUNT = 'Trade Count';
+const CHART_PROFIT = 'Profit %';
+const CHART_MARKET_CHANGE = 'Market change %';
+let label = 'Pair';
+</script>`;
+  const out = t(src);
+  for (const name of ['CHART_TRADE_COUNT', 'CHART_PROFIT', 'CHART_MARKET_CHANGE', 'label']) {
+    assert.ok(new RegExp(`(const|let|var)\\s+${name}\\s*=`).test(out), `${name} lost:\n${out}`);
+  }
+});
+
 check('object key that is not a catalogue entry untouched', () => {
   const src = `<script setup>
 const map = { someInternalKey: 1, another_key: 2 }
