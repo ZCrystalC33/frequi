@@ -136,6 +136,21 @@ check('ts module: object key translated, value kept', () => {
   assert.ok(out.includes('result.enable_protections'), out);
 });
 
+check('metric value is a display label, not an identifier', () => {
+  const out = t(`<script setup>
+const items = [{ metric: 'Avg. Duration', value: 1 }]
+</script>`);
+  assert.ok(out.includes("'平均時長'"), out);
+  assert.ok(out.includes('metric:'), out);
+});
+
+check('a template literal head is translated, its placeholder is not duplicated', () => {
+  const out = t('<template><p :title="`Auto refresh for ${bot.botId}`"></p></template>');
+  assert.ok(out.includes('自動更新間隔'), out);
+  assert.ok(out.includes('${bot.botId}'), out);
+  assert.ok(!out.includes('${bot.botId}${bot.botId}'), out);
+});
+
 console.log('--- structure is preserved ---');
 
 check('script/style blocks intact', () => {

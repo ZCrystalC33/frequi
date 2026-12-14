@@ -53,6 +53,11 @@ const TEXT_ATTRS = [
 const LABEL_PROPS = [
   'label', 'title', 'placeholder', 'description', 'help', 'header',
   'text', 'emptyText', 'botName',
+  // BotProfit.vue renders profitItems in a UTable column keyed on 'metric',
+  // so the metric VALUE is a row label the user reads. The other 'metric'
+  // occurrence (utils/objectToTableItems.ts) holds a runtime value, not a
+  // literal, so it is untouched.
+  'metric',
 ];
 
 // Positions where a string is an IDENTIFIER (API value, column key, enum) and
@@ -250,12 +255,17 @@ function replaceMustacheLiterals(src) {
  *   :title="cond ? 'Online' : 'Offline'"
  *   :label="showConfig ? 'Hide' : 'Show'"
  *   :header="`Profit over time ${n}`"
+ *   :items="[{ label: 'Left', value: 'left' }]"
  *
  * Restricted to display attributes on purpose. A bound :key / :value / :to
  * may carry a value that must stay byte-identical, and :class / :style hold
  * CSS tokens ('text-green-500'), not prose.
+ *
+ * 'items' is included because a Nuxt UI select/radio/checkbox group carries
+ * its DISPLAY labels in :items as { label: 'Left', value: 'left' } — the label
+ * is prose the user reads, the value is the identifier that must not change.
  */
-const BOUND_DISPLAY_ATTRS = TEXT_ATTRS.join('|');
+const BOUND_DISPLAY_ATTRS = `${TEXT_ATTRS.join('|')}|items`;
 
 function replaceBoundAttrLiterals(src) {
   return src.replace(
@@ -321,7 +331,8 @@ function replaceScriptLabels(src) {
  * is the human-readable metric name, the value is the number.
  */
 function replaceObjectKeys(src) {
-  return src.replace(
+  // Quoted keys: { 'Enable protections': result.enable_protections }
+  let out = src.replace(
     /(['"])([^'"\n]{3,80})\1(\s*:\s*[^,}\]\n])/g,
     (whole, q, key, tail) => {
       const zh = lookup(key);
@@ -329,6 +340,14 @@ function replaceObjectKeys(src) {
       return `${q}${zh}${q}${tail}`;
     },
   );
+  // Template-literal keys: { [`Max Drawdown${suffix}`]: value }
+  // Only the static HEAD before the first ${} is text; the rest is code.
+  out = out.replace(/`([^`\n]+)`(\s*:\s*[^,}\]\n])/g, (whole, tpl, tail) => {
+    const head = translateTemplateHead(tpl);
+    if (!head) return whole;
+    return `\`${head}\`${tail}`;
+  });
+  return out;
 }
 
 /**

@@ -2,6 +2,8 @@
 node_modules
 package-lock.json
 /dist
+/dist*/
+/dist[0-9]*
 src/components.d.ts
 src/auto-imports.d.ts
 src/typed-router.d.ts
