@@ -151,6 +151,10 @@ node tools/find-missing.cjs    # 列出還沒翻的顯示字串
 - 12/12 片產出，合併 key 聯集 = 727，無重複，無缺漏
 - 與小清版**完全相同 386 條**、不同 341 條
 - worker 版被獨立探針判為「未翻」14 條 → 其中 13 條是刻意保留的識別碼（`Calmar`/`Sharpe`/`SQN`/`ID`/`UI`…），1 條是真漏翻（`(&sum;`）
+- 小晴隨後又跑了 **3 輪 repair 派工**修自己的表（`repair_tasks.json` / `repair2` / `repair3`），
+  獨立探針的「未翻」從 14 條降到 8 條；並用本機模型做分歧覆核，分成
+  **worker 較佳 17 / 小清較佳 44 / 語意等價 287**
+- 小晴的驗收報告寫在 workdir 的 `verify_report.json`、`mismatch_review.json`、`classify_report.json`
 - **worker 版找出小清版的 3 個實質錯誤**（已修）：
   1. `Avg./Max./Min. Duration` 六條殘留英文 `duration` → 改為「時長／持續時間」
   2. `AppText.vue` 的 logo `UI` 被翻成「介面」→ 顯示成「Freqtrade介面」，應為「FreqtradeUI」
@@ -158,3 +162,7 @@ node tools/find-missing.cjs    # 列出還沒翻的顯示字串
 - worker 版也有 3 條更差（不採用）：把 `${...}` 佔位符帶進譯文，會在渲染時重複
 
 **教訓**：兩份獨立產出的差異是免費的審查。分歧點恰好落在人工版最容易犯的錯（半翻、忽略品牌、忽略佔位符）。
+
+**逾時**：小晴這次的回覆沒有回來（`agent did not reply in time`，peer 端 1800 s 上限，
+它單回合已燒掉 85+ 次模型呼叫）。但它的工作**全部落地**：board、12 份 artifact、3 輪 repair、
+驗收報告都在磁碟上。A2A 回覆遺失不等於工作遺失 —— 交付看磁碟，不看回覆。
