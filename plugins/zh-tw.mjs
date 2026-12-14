@@ -53,11 +53,6 @@ const TEXT_ATTRS = [
 const LABEL_PROPS = [
   'label', 'title', 'placeholder', 'description', 'help', 'header',
   'text', 'emptyText', 'botName',
-  // BotProfit.vue renders profitItems in a UTable column keyed on 'metric',
-  // so the metric VALUE is a row label the user reads. The other 'metric'
-  // occurrence (utils/objectToTableItems.ts) holds a runtime value, not a
-  // literal, so it is untouched.
-  'metric',
 ];
 
 // Positions where a string is an IDENTIFIER (API value, column key, enum) and
@@ -146,6 +141,30 @@ function translateTemplateHead(tpl) {
   const zh = lookup(head);
   if (!zh) return null;
   return zh + (i === -1 ? '' : tpl.slice(head.length));
+}
+
+/**
+ * Translate the `metric` row labels of a bot's profit table.
+ *
+ * BotProfit.vue builds `profitItems` as [{ metric: 'Avg. Duration', value: n }]
+ * and renders it in a UTable column keyed on 'metric', so the VALUE is the row
+ * label the user reads. It is NOT the same as `metric:` elsewhere:
+ * utils/objectToTableItems.ts moves an object's own keys into a `metric`
+ * field, and those keys are data the comparison views read back. Translating
+ * every `metric:` literal would change what those views see, so this rule is
+ * scoped to the one array literal that is a display list.
+ */
+const PROFIT_METRIC_RE =
+  /(const\s+profitItems\s*=\s*computed\(\(\)\s*=>\s*\{[\s\S]*?return\s*\[)([\s\S]*?)(\]\s*;?\s*\})/g;
+
+function replaceProfitMetrics(src) {
+  return src.replace(PROFIT_METRIC_RE, (whole, open, body, close) => {
+    const out = body.replace(/(\bmetric\s*:\s*)(['"`])([^'"`\n]*)\2/g, (m, pre, q, lit) => {
+      const zh = lookup(lit);
+      return zh ? `${pre}${q}${zh}${q}` : m;
+    });
+    return open + out + close;
+  });
 }
 
 /**
@@ -342,7 +361,9 @@ function replaceObjectKeys(src) {
   );
   // Template-literal keys: { [`Max Drawdown${suffix}`]: value }
   // Only the static HEAD before the first ${} is text; the rest is code.
-  out = out.replace(/`([^`\n]+)`(\s*:\s*[^,}\]\n])/g, (whole, tpl, tail) => {
+  // The tail may be `]:` (a computed key in an object literal) or `:` (a
+  // plain key), so accept `]` between the literal and the colon.
+  out = out.replace(/`([^`\n]+)`(\]?\s*:\s*[^,}\]\n])/g, (whole, tpl, tail) => {
     const head = translateTemplateHead(tpl);
     if (!head) return whole;
     return `\`${head}\`${tail}`;
@@ -477,6 +498,7 @@ export function translateVue(src, file) {
       body = replaceScriptLabels(body);
       body = replaceObjectKeys(body);
       body = replaceConstAssignments(body);
+      body = replaceProfitMetrics(body);
     } else if (b.kind === 'style') {
       body = replaceCssContent(body);
     }

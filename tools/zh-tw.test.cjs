@@ -136,12 +136,30 @@ check('ts module: object key translated, value kept', () => {
   assert.ok(out.includes('result.enable_protections'), out);
 });
 
-check('metric value is a display label, not an identifier', () => {
+check('a computed template-literal object key is translated', () => {
+  const out = t("<script setup>\nconst rows = [{ [`Max Drawdown${s}`]: v }]\n</script>");
+  assert.ok(out.includes('最大回撤'), out);
+  assert.ok(out.includes('${s}'), out);
+});
+
+check("a bot profit table's metric labels are translated", () => {
   const out = t(`<script setup>
-const items = [{ metric: 'Avg. Duration', value: 1 }]
+const profitItems = computed(() => {
+  return [
+    { metric: 'Avg. Duration', value: 1 },
+  ]
+})
 </script>`);
   assert.ok(out.includes("'平均時長'"), out);
-  assert.ok(out.includes('metric:'), out);
+});
+
+check("another script's metric key is NOT translated", () => {
+  // formatObjectForTable moves an object's own keys into a `metric` field and
+  // the comparison views read those values back — they must stay identical.
+  const out = t(`<script setup>
+const rows = [{ metric: 'Profit', value: 1 }]
+</script>`);
+  assert.ok(out.includes("'Profit'"), out);
 });
 
 check('a template literal head is translated, its placeholder is not duplicated', () => {
