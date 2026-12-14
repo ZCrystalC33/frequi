@@ -23,7 +23,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('@playwright/test');
 
-const UI = 'http://127.0.0.1:8181';
+const UI = 'http://127.0.0.1:8180';
 const BOT = 'zh_live_readonly';
 const USER = 'u';
 const PASS = 'p';
