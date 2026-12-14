@@ -53,6 +53,8 @@ const TEXT_ATTRS = [
 const LABEL_PROPS = [
   'label', 'title', 'placeholder', 'description', 'help', 'header',
   'text', 'emptyText', 'botName',
+  // confirm() options: these render the dialog's action buttons.
+  'confirmText', 'cancelText',
 ];
 
 // Positions where a string is an IDENTIFIER (API value, column key, enum) and
@@ -336,6 +338,44 @@ function replaceBoundAttrLiterals(src) {
 }
 
 /**
+ * Replace quoted literals that are the BRANCHES of a ternary:
+ *   trade.is_short ? 'Short' : 'Long'  ->  trade.is_short ? '空頭' : '多頭'
+ *   x ?? 'N/A'                        ->  x ?? '不適用'
+ *
+ * The pattern is anchored on the ternary/nullish operator so that only
+ * literals in a "pick one of these" position are touched. A plain string
+ * assignment (`const side = 'Long'`) is NOT matched here -- that keeps this
+ * rule from rewriting identifiers that happen to look like labels.
+ */
+function replaceTernaryLiterals(src) {
+  // Ternary with two branches:  cond ? 'Long' : 'Short'
+  let out = src.replace(
+    /(?<op>\?|\?\?)\s*(?<q1>['"])(?<s1>[^'"\n]*)\k<q1>\s*(?::|\?\?)\s*(?<q2>['"])(?<s2>[^'"\n]*)\k<q2>/g,
+    (whole, op, q1, s1, q2, s2) => {
+      const zh1 = lookup(s1);
+      const zh2 = lookup(s2);
+      if (!zh1 || !zh2) return whole;
+      const sep = whole.includes('??') ? '??' : ':';
+      return `${op} ${q1}${zh1}${q1} ${sep} ${q2}${zh2}${q2}`;
+    },
+  );
+  // Nullish / logical fallback with a single literal:  x ?? 'N/A'  |  x || 'N/A'
+  out = out.replace(/(?<op>\?\?|\|\|)\s*(?<q>['"])(?<s>[^'"\n]*)\k<q>/g, (whole, op, q, s) => {
+    const zh = lookup(s);
+    return zh ? `${op} ${q}${zh}${q}` : whole;
+  });
+  // Ternary with an empty branch:  cond ? '(ratio)' : ''
+  out = out.replace(
+    /(?<op>\?)\s*(?<q1>['"])(?<s1>[^'"\n]*)\k<q1>\s*:\s*(?<q2>['"])\k<q2>/g,
+    (whole, op, q1, s1, q2) => {
+      const zh = lookup(s1);
+      return zh ? `${op} ${q1}${zh}${q1} : ''` : whole;
+    },
+  );
+  return out;
+}
+
+/**
  * Replace display-label values in script blocks:
  *   { key: 'pair', label: 'Pair' }       ->  label: '交易對'
  *   { label: cond ? 'A' : 'B' }          ->  label: cond ? '甲' : '乙'
@@ -377,9 +417,15 @@ function replaceScriptLabels(src) {
  */
 function replaceObjectKeys(src) {
   // Quoted keys: { 'Enable protections': result.enable_protections }
+  // A quoted string followed by ':' is NOT always an object key -- in a
+  // ternary it is a branch value:  cond ? 'Long' : 'Short'
+  // Those branches are handled by replaceTernaryLiterals, so skip them here.
   let out = src.replace(
     /(['"])([^'"\n]{3,80})\1(\s*:\s*[^,}\]\n])/g,
-    (whole, q, key, tail) => {
+    (whole, q, key, tail, offset, srcStr) => {
+      // look at the text before the opening quote
+      const before = srcStr.slice(Math.max(0, offset - 12), offset);
+      if (/\?\s*$/.test(before)) return whole;
       const zh = lookup(key);
       if (!zh) return whole;
       return `${q}${zh}${q}${tail}`;
@@ -505,6 +551,7 @@ export function translateVue(src, file) {
   if (!blocks.length) {
     // Plain .ts module (no SFC blocks): treat the whole file as script.
     let body = replaceScriptLabels(replaceObjectKeys(src));
+    body = replaceTernaryLiterals(body);
     body = replaceConstAssignments(body);
     return { code: body, hits: body === src ? 0 : countDiffs(src, body), candidates: [...candidates] };
   }
@@ -530,6 +577,10 @@ export function translateVue(src, file) {
     } else if (b.kind === 'script') {
       body = replaceScriptLabels(body);
       body = replaceObjectKeys(body);
+      // BEFORE replaceConstAssignments: that rule rewrites a lone 'Long' into
+      // '多頭', which would leave the ternary with one translated and one
+      // untranslated branch -- and the ternary rule needs both to translate.
+      body = replaceTernaryLiterals(body);
       body = replaceConstAssignments(body);
       body = replaceProfitMetrics(body);
     } else if (b.kind === 'style') {

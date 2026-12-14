@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:unit": "vitest",
-    "test:zh-tw": "node tools/zh-tw.test.cjs && node tools/render-check.mjs && python tools/audit-bundle.py",
+    "test:zh-tw": "node tools/zh-tw.test.cjs && node tools/render-check.mjs && node tools/find-missed.mjs && python tools/audit-bundle.py",
     "typecheck": "vue-tsc --build --noEmit",
     "lint": "eslint src tests e2e",
     "lint-ci": "eslint --no-fix src tests e2e",

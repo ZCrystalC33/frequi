@@ -40,3 +40,5 @@ yarn-error.log*
 .codex/
 .claude/*.local.json
 .claude/**/*.log
+dist*/
+tools/compare-ui-result.json

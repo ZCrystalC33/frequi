@@ -209,6 +209,48 @@ check('a template literal head is translated, its placeholder is not duplicated'
   assert.ok(!out.includes('${bot.botId}${bot.botId}'), out);
 });
 
+check('a confirm dialog button label is translated', () => {
+  const out = t(`<script setup>
+const { confirm } = useConfirmBox();
+await confirm({
+  title: 'Force exit trade',
+  description: 'This action cannot be undone.',
+  message,
+  confirmText: 'Confirm',
+});
+</script>`);
+  assert.ok(out.includes("confirmText: '確認'"), out);
+  assert.ok(!out.includes("confirmText: 'Confirm'"), out);
+});
+
+check('both branches of a ternary are translated', () => {
+  const out = t(`<script setup>
+const side = trade.is_short === undefined || !trade.is_short ? 'Long' : 'Short';
+</script>`);
+  assert.ok(out.includes("'多頭' : '空頭'"), out);
+  assert.ok(!out.includes("'Short'"), out);
+});
+
+check('a nullish fallback literal is translated', () => {
+  const out = t(`<script setup>
+const d = result.drawdown_duration ?? 'N/A';
+const e = result.timeframe_detail || 'N/A';
+</script>`);
+  assert.ok(out.includes("?? '不適用'"), out);
+  assert.ok(out.includes("|| '不適用'"), out);
+});
+
+check('a ternary branch is NOT mistaken for an object key', () => {
+  // 'Long' used to be translated by the object-key rule, which left the
+  // second branch ('Short') untranslated.
+  const out = t(`<script setup>
+const x = { 'Enable protections': true };
+const side = cond ? 'Long' : 'Short';
+</script>`);
+  assert.ok(out.includes("'多頭' : '空頭'"), out);
+  assert.ok(out.includes("'啟用保護機制': true"), out);
+});
+
 console.log('--- structure is preserved ---');
 
 check('script/style blocks intact', () => {

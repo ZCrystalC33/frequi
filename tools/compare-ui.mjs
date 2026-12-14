@@ -14,7 +14,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const { chromium } = require('@playwright/test');
 
 const ZH = 'http://127.0.0.1:8181';
 const EN = 'http://127.0.0.1:8182';
@@ -108,7 +108,7 @@ for (const r of ROUTES) {
     problems.push(`${r}: missing result`);
     continue;
   }
-  const mark = (k) => (z[k] === e[k] ? '  ' : '! ');
+  const mark = (k) => (JSON.stringify(z[k]) === JSON.stringify(e[k]) ? '  ' : '! ');
   for (const k of ['canvas', 'echarts', 'host', 'tables', 'rows', 'inputs', 'buttons']) {
     if (z[k] !== e[k]) problems.push(`${r}: ${k} zh=${z[k]} en=${e[k]}`);
   }
