@@ -1,12 +1,19 @@
 {
-  "生成方式": "小清派工 → 小晴派工 → 12 個 Claude Code worker 各自分片獨立翻譯 → 小晴跑 3 輪 repair 派工修自己的表",
+  "生成方式": "小清派工 → 小晴派工 → 12 個 Claude Code worker 分片獨立翻譯 → 小晴 3 輪 repair",
   "字串總數": 727,
-  "與小清版相同": 386,
-  "與小清版不同": 341,
+  "與小清版相同": 381,
+  "與小清版不同": 340,
   "小晴的分類": {
     "worker 較佳": 17,
     "小清較佳": 44,
     "語意等價": 287
+  },
+  "worker 版的已知缺陷": {
+    "value 含佔位符（3 條，plugin 只翻 head → 會重複）": [
+      "Compare ${result.metadata.strategyName}",
+      "Stake-amount in ${botStore.activeBot.stakeCurrency} [optional]",
+      "Amount in ${trade.base_currency} [optional]"
+    ]
   },
   "差異內容": {
     "(&sum;": {
@@ -144,6 +151,10 @@
     "Increase an existing position": {
       "小清": "加碼現有持倉",
       "worker": "增加既有部位"
+    },
+    "Left": {
+      "小清": "左側",
+      "worker": "左"
     },
     "No trades to show...": {
       "小清": "沒有交易可顯示...",
@@ -380,6 +391,10 @@
     "Position value": {
       "小清": "持倉市值",
       "worker": "部位價值"
+    },
+    "Right": {
+      "小清": "右側",
+      "worker": "右"
     },
     "Show this bot in Dashboard": {
       "小清": "在儀表板顯示此機器人",
@@ -761,10 +776,6 @@
       "小清": "顯示的指標：",
       "worker": "顯示的指標:"
     },
-    "Stake-amount in ${botStore.activeBot.stakeCurrency} [optional]": {
-      "小清": "以 ${botStore.activeBot.stakeCurrency} 計算的投資額［選填］",
-      "worker": "下單金額,以 ${botStore.activeBot.stakeCurrency} 計 [選填]"
-    },
     "Startup candle counts:": {
       "小清": "啟動 K 線數量：",
       "worker": "起始 K 線數量:"
@@ -985,10 +996,6 @@
       "小清": "上漲紅／下跌綠",
       "worker": "紅漲/綠跌"
     },
-    "Results ": {
-      "小清": "結果",
-      "worker": "結果 "
-    },
     "Select pairs to delete pairs from your blacklist.": {
       "小清": "選擇要從黑名單刪除的交易對。",
       "worker": "選取交易對,將其從黑名單中刪除。"
@@ -1032,10 +1039,6 @@
     "Add pair to blacklist": {
       "小清": "新增交易對到黑名單",
       "worker": "新增交易對至黑名單"
-    },
-    "Amount in ${trade.base_currency} [optional]": {
-      "小清": "以 ${trade.base_currency} 計價的金額［選填］",
-      "worker": "數量（${trade.base_currency}）［選填］"
     },
     "Available bots": {
       "小清": "可用的機器人",
