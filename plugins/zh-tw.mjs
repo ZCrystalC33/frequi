@@ -168,6 +168,32 @@ function replaceProfitMetrics(src) {
 }
 
 /**
+ * Translate a server-supplied display string.
+ *
+ * The balance panel renders `botStore.activeBot.balance.note`, which the
+ * BACKEND sends as an English sentence ("Simulated balances"). A build-time
+ * table cannot see it — it is not a literal in the source — so this rule
+ * swaps the interpolation for the translated sentence, keeping the original
+ * as the fallback for any other value the backend might send.
+ */
+const SERVER_TEXT_FIELDS = [
+  { expr: 'botStore.activeBot.balance.note', literal: 'Simulated balances' },
+];
+
+function replaceServerText(src) {
+  let out = src;
+  for (const f of SERVER_TEXT_FIELDS) {
+    const zh = lookup(f.literal);
+    if (!zh) continue;
+    const re = new RegExp(
+      `\\{\\{\\s*${f.expr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}\\}`, 'g');
+    // A Vue template mustache holds ONE expression: no template literals.
+    out = out.replace(re, `{{ ${f.expr} === '${f.literal}' ? '${zh}' : ${f.expr} }}`);
+  }
+  return out;
+}
+
+/**
  * Replace text nodes: >English<  ->  >中文<
  * The opening `>` must be a real tag close and the text must not contain
  * mustaches (those are dynamic and handled separately).
@@ -494,6 +520,7 @@ export function translateVue(src, file) {
       body = replaceAttrs(body);
       body = replaceMustacheLiterals(body);
       body = replaceBoundAttrLiterals(body);
+      body = replaceServerText(body);
     } else if (b.kind === 'script') {
       body = replaceScriptLabels(body);
       body = replaceObjectKeys(body);

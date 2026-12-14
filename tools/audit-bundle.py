@@ -50,6 +50,9 @@ IDENTIFIER_OK = {
     "Open Rate",
     "Total Profit",
     "Realized Profit",
+    # Compared against at runtime to detect the backend's dry-run note; the
+    # rendered text is the translation, this literal is the comparison value.
+    "Simulated balances",
 }
 
 survivors = []

@@ -595,6 +595,7 @@
   "Showing Account balance": "顯示帳戶餘額",
   "Showing Bot balance": "顯示機器人餘額",
   "Shown metrics:": "顯示的指標：",
+  "Simulated balances": "模擬餘額",
   "Simulates intra-candle results. Leave empty to disable.": "模擬 K 線內的結果。留空則停用。",
   "Single trades": "單筆交易",
   "Sort by:": "排序依據：",

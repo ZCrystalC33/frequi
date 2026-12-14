@@ -162,6 +162,17 @@ const rows = [{ metric: 'Profit', value: 1 }]
   assert.ok(out.includes("'Profit'"), out);
 });
 
+check('a server-supplied display string is translated', () => {
+  const out = t(`<template>
+  <p><strong>{{ botStore.activeBot.balance.note }}</strong></p>
+</template>`);
+  assert.ok(out.includes('模擬餘額'), out);
+  // the original value stays as the fallback for any other server string
+  assert.ok(out.includes('botStore.activeBot.balance.note'), out);
+  // a Vue mustache holds ONE expression: no template literal
+  assert.ok(!out.includes('`${'), out);
+});
+
 check('a template literal head is translated, its placeholder is not duplicated', () => {
   const out = t('<template><p :title="`Auto refresh for ${bot.botId}`"></p></template>');
   assert.ok(out.includes('自動更新間隔'), out);
